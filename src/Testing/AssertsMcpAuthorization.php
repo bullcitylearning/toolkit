@@ -194,9 +194,7 @@ trait AssertsMcpAuthorization
             $this->assertMcpHttpSucceeded($init, "initialize at {$version} on {$path}");
             Assert::assertSame($version, $init->json('result.protocolVersion'), "initialize at {$version} was answered with another version.");
 
-            $list = $this->mcpHttp($path, 'tools/list', [], $token, legacy: $version);
-            $this->assertMcpHttpSucceeded($list, "tools/list at {$version} on {$path}");
-            Assert::assertContains($name, collect($list->json('result.tools'))->pluck('name')->all(), "Tool [{$name}] is not listed at {$version} on {$path}.");
+            Assert::assertContains($name, $this->mcpHttpListedTools($path, $token, $version), "Tool [{$name}] is not listed at {$version} on {$path}.");
 
             $this->assertMcpHttpSucceeded($this->mcpHttp($path, 'tools/call', $call, $token, legacy: $version), "tools/call [{$name}] at {$version} on {$path}");
         }
@@ -207,9 +205,7 @@ trait AssertsMcpAuthorization
         $this->assertMcpHttpSucceeded($discover, "server/discover on {$path}");
         Assert::assertContains($latest, (array) $discover->json('result.supportedVersions'), "server/discover does not advertise {$latest}.");
 
-        $list = $this->mcpHttp($path, 'tools/list', [], $token);
-        $this->assertMcpHttpSucceeded($list, "tools/list at {$latest} on {$path}");
-        Assert::assertContains($name, collect($list->json('result.tools'))->pluck('name')->all(), "Tool [{$name}] is not listed at {$latest} on {$path}.");
+        Assert::assertContains($name, $this->mcpHttpListedTools($path, $token), "Tool [{$name}] is not listed at {$latest} on {$path}.");
 
         $this->assertMcpHttpSucceeded($this->mcpHttp($path, 'tools/call', $call, $token), "tools/call [{$name}] at {$latest} on {$path}");
 
@@ -220,6 +216,34 @@ trait AssertsMcpAuthorization
 
         $this->mcpHttp($path, 'tools/list', [], $token, headers: ['Origin' => 'https://mcp-origin-probe.invalid'])
             ->assertForbidden();
+    }
+
+    /**
+     * Every tool name tools/list returns, across all its pages: laravel/mcp
+     * pages the list (15 a page by default), so a tool past the first page
+     * is only found by following nextCursor (v2.0.1).
+     *
+     * @return list<string>
+     */
+    protected function mcpHttpListedTools(string $path, string $token, ?string $legacy = null): array
+    {
+        $names = [];
+        $cursor = null;
+        $era = $legacy ?? ProtocolVersion::LATEST->value;
+
+        for ($page = 1; $page <= 50; $page++) {
+            $list = $this->mcpHttp($path, 'tools/list', $cursor === null ? [] : ['cursor' => $cursor], $token, legacy: $legacy);
+            $this->assertMcpHttpSucceeded($list, "tools/list page {$page} at {$era} on {$path}");
+
+            $names = [...$names, ...collect($list->json('result.tools'))->pluck('name')->all()];
+            $cursor = $list->json('result.nextCursor');
+
+            if (! is_string($cursor) || $cursor === '') {
+                return $names;
+            }
+        }
+
+        Assert::fail("tools/list on {$path} at {$era} did not end within 50 pages.");
     }
 
     /**

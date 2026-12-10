@@ -80,8 +80,9 @@ rules; this is the API:
     a `tools/call` with a bearer token succeeds. It catches a capability that
     can't resolve under `auth:api` (a `User` without `$guard_name = 'web'`).
   - `assertMcpServesBothEras('/mcp', SomeTool::class, $user, $args)`: legacy
-    `initialize` at 2025-06-18 and 2025-11-25, then `tools/list` and
-    `tools/call`; modern `server/discover`, `tools/list` and `tools/call` at
+    `initialize` at 2025-06-18 and 2025-11-25, then `tools/list` (every page:
+    laravel/mcp pages it at 15, and since v2.0.1 the assertion follows
+    `nextCursor`) and `tools/call`; modern `server/discover`, `tools/list` and `tools/call` at
     2026-07-28 with `_meta` and the mirrored headers; `Origin: https://claude.ai`
     accepted and a foreign origin refused. Every app adds one of these against
     its real `/mcp` and one of its tools.

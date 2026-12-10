@@ -55,6 +55,17 @@ describe('both eras (decision 3a, 3b)', function () {
         $this->assertMcpServesBothEras('/mcp', ApproveWidgetTool::class, $this->user, ['widget' => 'w1']);
     });
 
+    it('finds the tool on a later tools/list page in both eras (v2.0.1)', function () {
+        // laravel/mcp pages tools/list (15 by default). With one tool a page,
+        // ApproveWidgetTool is on page 2, so this fails unless the assertion
+        // follows nextCursor; v2.0.0 read page 1 only.
+        app()->resolving(AppFixtureServer::class, function (AppFixtureServer $server): void {
+            $server->defaultPaginationLength = 1;
+        });
+
+        $this->assertMcpServesBothEras('/mcp', ApproveWidgetTool::class, $this->user, ['widget' => 'w1']);
+    });
+
     it('serves a gated tool on /mcp/admin to legacy and modern clients', function () {
         $this->assertMcpServesBothEras('/mcp/admin', PurgeEverythingTool::class, $this->user);
     });
