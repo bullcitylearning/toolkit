@@ -14,7 +14,9 @@ use Laravel\Mcp\Transport\JsonRpcResponse;
  * toolkit binds this subclass in place of CallTool; it only marks which
  * tool is being called while the parent dispatches, letting GatedTool
  * refuse and audit the call itself. Ungated tools take the parent's path
- * unchanged.
+ * unchanged. Re-checked against laravel/mcp 1.4 (IT-INFRA-0171): methods
+ * are still resolved through the container and 1.x has no supported
+ * refusal seam, so the override stays; GatedToolTest fails without it.
  */
 class CallTool extends BaseCallTool
 {

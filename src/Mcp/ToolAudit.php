@@ -3,6 +3,8 @@
 namespace Bcl\Toolkit\Mcp;
 
 use Illuminate\Database\Eloquent\Model;
+use Laravel\Mcp\Enums\MetaKey;
+use Laravel\Mcp\Enums\RequestHeader;
 use Laravel\Mcp\Request;
 use Laravel\Passport\AccessToken as PassportAccessToken;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -11,7 +13,8 @@ use Laravel\Sanctum\PersonalAccessToken;
  * The activity-log row for every GatedTool call: log "mcp", event
  * tool.called (outcome ok|error) or tool.refused (outcome forbidden),
  * caused by the user. Arguments are logged with secret-shaped keys
- * redacted; response bodies never are.
+ * redacted; response bodies never are. Each row also records the
+ * protocol era and version the client requested (protocol()).
  */
 class ToolAudit
 {
@@ -41,6 +44,7 @@ class ToolAudit
                 'tool' => $tool->name(),
                 'capability' => $tool->requiredCapability(),
                 ...self::credential($user),
+                ...self::protocol($request),
                 'outcome' => $outcome,
                 'arguments' => self::redact($request->all()),
             ])
@@ -62,6 +66,31 @@ class ToolAudit
         }
 
         return $arguments;
+    }
+
+    /**
+     * The protocol era and version the caller asked for (IT-INFRA-0171), so
+     * the fleet can see which eras clients really use before 2025-era
+     * support is ever dropped. Modern (2026-07-28+) requests carry the
+     * version in params._meta; legacy initialize-era clients send it, if
+     * at all, as the MCP-Protocol-Version header (2025-03-26 clients send
+     * none, so their version is null).
+     *
+     * @return array{protocol_era: string, protocol_version: string|null}
+     */
+    public static function protocol(Request $request): array
+    {
+        $meta = $request->meta() ?? [];
+
+        if (array_key_exists(MetaKey::PROTOCOL_VERSION->value, $meta) || array_key_exists(MetaKey::CLIENT_CAPABILITIES->value, $meta)) {
+            $version = $meta[MetaKey::PROTOCOL_VERSION->value] ?? null;
+
+            return ['protocol_era' => 'modern', 'protocol_version' => is_string($version) ? substr($version, 0, 32) : null];
+        }
+
+        $header = app()->bound('request') ? app('request')->headers->get(RequestHeader::PROTOCOL_VERSION->value) : null;
+
+        return ['protocol_era' => 'legacy', 'protocol_version' => is_string($header) && $header !== '' ? substr($header, 0, 32) : null];
     }
 
     /**

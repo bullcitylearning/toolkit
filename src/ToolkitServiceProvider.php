@@ -18,12 +18,37 @@ use Laravel\Passport\Http\Middleware\CheckToken;
 
 class ToolkitServiceProvider extends ServiceProvider
 {
+    /**
+     * Browser origins every BCL MCP server accepts by default, on top of
+     * what laravel/mcp's ValidateOrigin (1.2+) already allows: no Origin
+     * header at all (Claude Code, SDKs, server-side connectors), loopback,
+     * and the app's own APP_URL. claude.ai is the one browser origin our
+     * connectors may present; nothing wider. An app that sets
+     * mcp.allowed_origins in its own config replaces this list.
+     *
+     * @var list<string>
+     */
+    public const MCP_ALLOWED_ORIGINS = ['https://claude.ai'];
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/brands.php', 'brands');
 
         $this->registerBrandMailerDefaults();
+        $this->registerMcpAllowedOrigins();
         $this->registerGatedToolDispatch();
+    }
+
+    /**
+     * laravel/mcp reads config('mcp.allowed_origins', []) and ships no
+     * default, so without this a claude.ai request carrying an Origin
+     * header would be refused with a 403.
+     */
+    protected function registerMcpAllowedOrigins(): void
+    {
+        if (config('mcp.allowed_origins') === null) {
+            config(['mcp.allowed_origins' => self::MCP_ALLOWED_ORIGINS]);
+        }
     }
 
     public function boot(): void

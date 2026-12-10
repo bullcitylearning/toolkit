@@ -110,6 +110,10 @@ it('writes the documented audit shape', function () {
             'auth' => 'session',
             'client_id' => null,
             'token_id' => null,
+            // laravel/mcp's in-process harness sends clientCapabilities and no
+            // version; over HTTP the real version is recorded (McpProtocolTest).
+            'protocol_era' => 'modern',
+            'protocol_version' => null,
             'outcome' => 'ok',
             'arguments' => ['widget' => 'w1'],
         ]);

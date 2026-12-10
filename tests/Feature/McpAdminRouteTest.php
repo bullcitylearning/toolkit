@@ -2,14 +2,12 @@
 
 use Bcl\Toolkit\Tests\Fixtures\Gated\AdminFixtureServer;
 use Bcl\Toolkit\Tests\Fixtures\Gated\AppFixtureServer;
-use Bcl\Toolkit\Tests\Fixtures\Gated\User;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Schema;
 use Laravel\Mcp\Facades\Mcp;
 use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 use Laravel\Mcp\Server\Middleware\ReorderJsonAccept;
-use Laravel\Passport\ClientRepository;
+use Laravel\Mcp\Server\Middleware\ValidateMcpHeaders;
+use Laravel\Mcp\Server\Middleware\ValidateOrigin;
 use Laravel\Passport\Http\Middleware\CheckToken;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
@@ -19,52 +17,8 @@ use Spatie\Activitylog\Models\Activity;
  * the auth:api guard and the mcp:admin scope check on /mcp/admin.
  */
 beforeEach(function () {
-    (require __DIR__.'/../../vendor/spatie/laravel-activitylog/database/migrations/create_activity_log_table.php.stub')->up();
-
-    foreach (glob(__DIR__.'/../../vendor/laravel/passport/database/migrations/*.php') as $migration) {
-        (require $migration)->up();
-    }
-
-    Schema::create('users', function ($table) {
-        $table->id();
-        $table->string('name');
-        $table->string('email')->unique();
-        $table->string('password');
-        $table->timestamps();
-    });
-
-    $key = openssl_pkey_new(['private_key_bits' => 2048]);
-    openssl_pkey_export($key, $private);
-
-    config([
-        'auth.providers.users.model' => User::class,
-        'auth.guards.api' => ['driver' => 'passport', 'provider' => 'users'],
-        'passport.private_key' => $private,
-        'passport.public_key' => openssl_pkey_get_details($key)['key'],
-    ]);
-
-    app(ClientRepository::class)->createPersonalAccessGrantClient('pat', 'users');
-
-    Gate::define('widgets.purge', fn (): bool => true);
-    Gate::define('widgets.approve', fn (): bool => true);
-
-    $this->user = User::create(['name' => 'Jim', 'email' => 'admin@example-org.test', 'password' => 'x']);
+    $this->user = bootMcpHttpFixture();
 });
-
-function mintToken(string ...$scopes): string
-{
-    return User::first()->createPassportToken('probe', $scopes)->accessToken;
-}
-
-function rpc(string $method, array $params = []): array
-{
-    return ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params];
-}
-
-function toolNames($response): array
-{
-    return collect($response->json('result.tools'))->pluck('name')->all();
-}
 
 describe('with admin:', function () {
     beforeEach(function () {
@@ -152,7 +106,7 @@ describe('with admin:', function () {
     });
 });
 
-it('registers exactly the pre-1.3 routes without admin:', function () {
+it('registers exactly the pre-1.3 routes without admin:, with laravel/mcp 1.x\'s Origin and header validation', function () {
     $before = collect(Route::getRoutes()->getRoutes())->map(fn ($r) => implode('|', $r->methods()).' '.$r->uri())->all();
 
     Mcp::bclWeb(AppFixtureServer::class, patPath: '/mcp/pat');
@@ -164,17 +118,17 @@ it('registers exactly the pre-1.3 routes without admin:', function () {
         ->all();
 
     expect($added)->toBe([
-        ['GET|HEAD mcp/pat', [], null],
-        ['DELETE mcp/pat', [], null],
-        ['POST mcp/pat', [ReorderJsonAccept::class, AddWwwAuthenticateHeader::class, 'auth:sanctum', 'throttle:mcp'], null],
-        ['GET|HEAD mcp', [], null],
-        ['DELETE mcp', [], null],
-        ['POST mcp', [ReorderJsonAccept::class, AddWwwAuthenticateHeader::class, 'auth:api', 'throttle:mcp'], null],
+        ['GET|HEAD mcp/pat', [ValidateOrigin::class], null],
+        ['DELETE mcp/pat', [ValidateOrigin::class], null],
+        ['POST mcp/pat', [ValidateOrigin::class, ReorderJsonAccept::class, ValidateMcpHeaders::class, AddWwwAuthenticateHeader::class, 'auth:sanctum', 'throttle:mcp'], null],
+        ['GET|HEAD mcp', [ValidateOrigin::class], null],
+        ['DELETE mcp', [ValidateOrigin::class], null],
+        ['POST mcp', [ValidateOrigin::class, ReorderJsonAccept::class, ValidateMcpHeaders::class, AddWwwAuthenticateHeader::class, 'auth:api', 'throttle:mcp'], null],
         ['GET|HEAD .well-known/oauth-protected-resource', [], 'mcp.oauth.protected-resource'],
         ['GET|HEAD .well-known/oauth-authorization-server', [], 'mcp.oauth.authorization-server'],
         ['GET|HEAD .well-known/oauth-protected-resource/{path}', [], 'mcp.oauth.protected-resource.nested'],
         ['GET|HEAD .well-known/oauth-authorization-server/{path}', [], 'mcp.oauth.authorization-server.nested'],
-        ['POST oauth/register', [], null],
+        ['POST oauth/register', [], 'mcp.oauth.register'],
     ]);
 
     Route::getRoutes()->refreshNameLookups();
